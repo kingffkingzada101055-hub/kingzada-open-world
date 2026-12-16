@@ -75,13 +75,17 @@ jobs:
       - name: Dar permissão de execução ao gradlew
         run: chmod +x android/gradlew
 
-      - name: Preparar keystore de assinatura (apenas se os secrets existirem e build_type = release)
-        if: ${{ github.event.inputs.build_type == 'release' && secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      - name: Preparar keystore de assinatura (apenas se build_type = release)
+        if: ${{ github.event.inputs.build_type == 'release' }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
-          echo "Keystore decodificado para android/app/release.keystore (não commitado; existe só neste runner)."
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+            echo "Keystore decodificado para android/app/release.keystore (não commitado; existe só neste runner)."
+          else
+            echo "Nenhum keystore configurado no Secret ANDROID_KEYSTORE_BASE64 — o APK de release sairá sem assinatura."
+          fi
 
       - name: Build APK de DEBUG (padrão — não exige keystore, sempre instalável para teste)
         if: ${{ github.event.inputs.build_type != 'release' }}
@@ -118,7 +122,6 @@ jobs:
           fi
           SIZE=$(du -h "$APK_PATH" | cut -f1)
           echo "APK encontrado: $APK_PATH ($SIZE)"
-          # verificação básica de integridade: todo .apk é um .zip válido — se 'unzip -t' falhar, o arquivo está corrompido
           if ! unzip -t "$APK_PATH" > /dev/null 2>&1; then
             echo "::error::O arquivo .apk gerado está corrompido (falhou no teste de integridade zip)."
             exit 1
