@@ -35,10 +35,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: 'npm'
 
       - name: Instalar dependências do projeto (three, rapier, vite, capacitor...)
-        run: npm ci
+        run: npm install
 
       - name: Build de produção (TypeScript + Vite)
         run: npm run build
