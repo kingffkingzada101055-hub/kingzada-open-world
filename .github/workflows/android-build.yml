@@ -1,0 +1,144 @@
+name: Build Android APK — KINGZADA Open World
+
+# Gatilhos: manual (Actions -> Run workflow) OU automático a cada push na main.
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Tipo de build'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+      create_release:
+        description: 'Publicar este APK como GitHub Release?'
+        required: true
+        default: false
+        type: boolean
+  push:
+    branches: [main]
+
+permissions:
+  contents: write # necessário para o job de release poder publicar o APK
+
+jobs:
+  build:
+    name: Build APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Instalar dependências do projeto (three, rapier, vite, capacitor...)
+        run: npm ci
+
+      - name: Build de produção (TypeScript + Vite)
+        run: npm run build
+
+      - name: Verificar se a saída do build (dist/) existe
+        run: |
+          if [ ! -f "dist/index.html" ]; then
+            echo "::error::dist/index.html não foi gerado — o build do Vite falhou silenciosamente."
+            exit 1
+          fi
+          echo "Build web OK: $(du -sh dist | cut -f1)"
+
+      - name: Configurar JDK 17 (necessário para o Android Gradle Plugin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar Capacitor CLI e adicionar a plataforma Android (se ainda não existir)
+        run: |
+          if [ ! -d "android" ]; then
+            echo "Pasta android/ não existe neste repositório — gerando pela primeira vez com 'cap add android'."
+            npx cap add android
+          else
+            echo "Pasta android/ já existe no repositório — pulando 'cap add'."
+          fi
+
+      - name: Sincronizar assets web com o projeto Android (cap sync)
+        run: npx cap sync android
+
+      - name: Dar permissão de execução ao gradlew
+        run: chmod +x android/gradlew
+
+      - name: Preparar keystore de assinatura (apenas se os secrets existirem e build_type = release)
+        if: ${{ github.event.inputs.build_type == 'release' && secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+          echo "Keystore decodificado para android/app/release.keystore (não commitado; existe só neste runner)."
+
+      - name: Build APK de DEBUG (padrão — não exige keystore, sempre instalável para teste)
+        if: ${{ github.event.inputs.build_type != 'release' }}
+        working-directory: android
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Build APK de RELEASE assinado (apenas quando solicitado manualmente e com keystore configurado)
+        if: ${{ github.event.inputs.build_type == 'release' }}
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -f "app/release.keystore" ]; then
+            ./gradlew assembleRelease \
+              -Pandroid.injected.signing.store.file=app/release.keystore \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD" \
+              --stacktrace
+          else
+            echo "::warning::Nenhum keystore configurado nos Secrets (ANDROID_KEYSTORE_BASE64) — gerando APK de release NÃO assinado."
+            ./gradlew assembleRelease --stacktrace
+          fi
+
+      - name: Localizar e verificar o APK gerado
+        id: find_apk
+        run: |
+          APK_PATH=$(find android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "::error::Nenhum .apk foi encontrado em android/app/build/outputs/apk — a build falhou."
+            exit 1
+          fi
+          SIZE=$(du -h "$APK_PATH" | cut -f1)
+          echo "APK encontrado: $APK_PATH ($SIZE)"
+          # verificação básica de integridade: todo .apk é um .zip válido — se 'unzip -t' falhar, o arquivo está corrompido
+          if ! unzip -t "$APK_PATH" > /dev/null 2>&1; then
+            echo "::error::O arquivo .apk gerado está corrompido (falhou no teste de integridade zip)."
+            exit 1
+          fi
+          echo "apk_path=$APK_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Publicar APK como artifact do workflow
+        uses: actions/upload-artifact@v4
+        with:
+          name: kingzada-openworld-${{ github.event.inputs.build_type || 'debug' }}-${{ github.sha }}
+          path: ${{ steps.find_apk.outputs.apk_path }}
+          retention-days: 30
+
+      - name: Publicar como GitHub Release (opcional, só quando solicitado manualmente)
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.create_release == 'true' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: KINGZADA Open World — build ${{ github.run_number }}
+          files: ${{ steps.find_apk.outputs.apk_path }}
+          body: |
+            APK gerado automaticamente pelo GitHub Actions a partir do commit ${{ github.sha }}.
+            Tipo de build: ${{ github.event.inputs.build_type }}.

@@ -1,0 +1,28 @@
+{
+  "name": "kingzada-open-world",
+  "version": "0.1.0",
+  "description": "KINGZADA: OPEN WORLD — jogo 3D de mundo aberto original em Three.js + Rapier + TypeScript",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "cap:sync": "cap sync android",
+    "cap:open": "cap open android"
+  },
+  "dependencies": {
+    "three": "^0.169.0",
+    "@dimforge/rapier3d-compat": "^0.14.0",
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/preferences": "^6.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "vite-plugin-glsl": "^1.3.0",
+    "vitest": "^2.1.5"
+  }
+}

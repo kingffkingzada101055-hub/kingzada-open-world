@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-ssr/
+*.local
+.DS_Store
+*.log
+
+# A pasta android/ do Capacitor pode ser gerada automaticamente pelo workflow
+# (veja .github/workflows/android-build.yml) ou commitada por você depois de
+# customizá-la (ícones, nome, permissões). Não está ignorada por padrão —
+# remova o comentário abaixo se preferir que o CI sempre gere do zero.
+# android/
